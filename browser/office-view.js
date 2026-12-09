@@ -1,6 +1,17 @@
 import { bar, button, element, field, minutes, select, status, table, title } from './forms.js';
 
-const labels = { accepted: '已认定', rejected: '未认定', pending: '待核验', withdrawn: '已撤回' };
+const labels = { accepted: '已认定', rejected: '未认定', pending: '待核验', withdrawn: '已撤回',
+  'joint-pending': '共同待双方核对', 'joint-reviewing': '共同核验中',
+  'joint-ready': '共同待签发', 'joint-issued': '共同已签发', 'joint-stale': '共同待重新签发' };
+
+function hoursCell(item) {
+  if (item.kind !== 'joint') return minutes(item.minutes);
+  const detail = item.counted
+    ? '共同认定 ' + item.jointMinutes + '，计入本组织清册'
+    : '共同认定 ' + item.jointMinutes + '，只计入牵头组织 ' + item.attributedTo;
+  return element('span', {}, minutes(item.minutes) + '（本清册新增）',
+    element('span', { class: 'caption' }, detail));
+}
 
 export async function render(context) {
   const office = select('主管组织', context.catalog.offices);
@@ -19,10 +30,10 @@ export async function render(context) {
       if (!context.active() || epoch !== expected) return;
       const people = new Map(context.catalog.people.map(person => [person.id, person.title]));
       const rows = report.entries.map(item => [
-        button(item.id, () => context.open('inspect', item.id)),
-        item.day, item.event, people.get(item.student), labels[item.outcome],
+        button(item.id, () => context.open(item.kind === 'joint' ? 'joint' : 'inspect', item.id)),
+        item.day, item.event, people.get(item.student), labels[item.outcome] ?? item.outcome,
         item.awaitingCorrection ? '证明有新版' : 'v' + item.evidenceVersion,
-        minutes(item.minutes),
+        hoursCell(item),
       ]);
       digest.replaceChildren(
         status('已认定 ' + minutes(report.minutes) + ' · 待核验 ' + report.pending + ' 项 · 有新版 ' + report.toReconcile + ' 项'),

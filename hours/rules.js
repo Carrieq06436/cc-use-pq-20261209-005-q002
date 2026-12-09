@@ -1,6 +1,7 @@
 export const offices = [
   { id: 'library', title: '图书馆服务组', officer: 'qin' },
   { id: 'community', title: '社区联络组', officer: 'tang' },
+  { id: 'campus', title: '校团委独立项目', officer: 'lin' },
 ];
 export const people = [
   { id: 'jia', title: '林嘉' },
@@ -13,6 +14,9 @@ const oneOffShifts = [
   { id: 'exhibit', title: '校园导览', office: 'community', day: '2026-11-21', start: 540, end: 780 },
   { id: 'late-event', title: '交流活动夜场', office: 'community', day: '2026-11-30', start: 1260, end: 1440 },
   { id: 'early-event', title: '交流活动收尾', office: 'community', day: '2026-12-01', start: 0, end: 120 },
+  { id: 'independent-morning', title: '午间独立阅读推广', office: 'campus', day: '2026-12-02', start: 600, end: 700 },
+  { id: 'co-service', title: '图书馆×社区联合服务', office: 'library', day: '2026-12-02',
+    start: 540, end: 840, partners: ['library', 'community'] },
 ];
 
 function campusCalendar() {

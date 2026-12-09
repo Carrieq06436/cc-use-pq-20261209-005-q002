@@ -3,7 +3,11 @@ import { explainDay, organizationReport } from '../hours/reconcile.js';
 import { offices, office, people, person, shift, shifts, interval,
   words, conflict, forbidden, invalid, missing, integer, period } from '../hours/rules.js';
 import { proofOf, historyOf, recordProof, shareOf, submission } from '../hours/evidence.js';
-import { quote, totalOf } from '../hours/allocate.js';
+import { quote, totalOf, count } from '../hours/allocate.js';
+import {
+  buildLedger, cleanSegments, assertReviewBounds, unresolvedOf,
+  isJointEvent, partnerOffices, latestReview, latestAward, reviewState,
+} from '../hours/joint.js';
 
 function claimOf(data, id) {
   const claim = data.claims.find(item => item.id === id);
@@ -11,8 +15,17 @@ function claimOf(data, id) {
   return claim;
 }
 
+function jointOf(data, id) {
+  const joint = data.joints.find(item => item.id === id);
+  if (!joint) throw missing('joint', '共同服务申请不存在');
+  return joint;
+}
+
 function allow(event, actor) {
-  if (office(event.office).officer !== actor) throw forbidden();
+  const officers = isJointEvent(event)
+    ? event.partners.map(org => office(org).officer)
+    : [office(event.office).officer];
+  if (!officers.includes(actor)) throw forbidden();
 }
 
 function line(data, claim) {
@@ -22,6 +35,43 @@ function line(data, claim) {
     status: current?.status ?? 'pending', minutes: current?.minutes ?? 0,
     version: current?.version ?? 0, proofRev: proof.rev,
     needsReview: Boolean(current && current.proof.rev !== proof.rev) };
+}
+
+function awardStale(joint, award) {
+  return award.parties.some(party => latestReview(joint, party.org)?.version !== party.reviewVersion);
+}
+
+function jointLine(data, joint) {
+  const proof = proofOf(data, joint.student, joint.event);
+  const award = latestAward(joint);
+  const partners = partnerOffices(shift(joint.event)).map(team => {
+    const review = latestReview(joint, team.id);
+    return { org: team.id, title: team.title, officer: team.officer,
+      version: review?.version ?? 0, proofRev: review?.proofRev ?? null, minutes: review?.minutes ?? 0 };
+  });
+  const reviewed = partners.filter(party => party.version > 0).length;
+  let status = 'joint-pending';
+  if (award && !awardStale(joint, award)) status = 'joint-issued';
+  else if (award) status = 'joint-stale';
+  else if (reviewed === partners.length) status = 'joint-ready';
+  else if (reviewed > 0) status = 'joint-reviewing';
+  return { id: joint.id, kind: 'joint', student: joint.student, event: shift(joint.event),
+    status, minutes: award?.minutes ?? 0, version: award?.version ?? 0,
+    proofRev: proof.rev, reviewedBy: reviewed, partnerCount: partners.length, partners,
+    needsReview: Boolean(award && awardStale(joint, award)) };
+}
+
+function presentReview(review) {
+  return { org: review.org, officer: review.officer, version: review.version,
+    proofRev: review.proofRev, segments: review.segments, minutes: review.minutes,
+    note: review.note, timestamp: review.timestamp, proof: review.proof };
+}
+
+function presentAward(award) {
+  return { version: award.version, status: award.status, segments: award.segments,
+    minutes: award.minutes, blockers: award.blockers, reasons: award.reasons,
+    unresolved: award.unresolved ?? [], parties: award.parties, issuedBy: award.issuedBy,
+    note: award.note, timestamp: award.timestamp };
 }
 
 export class HoursDesk {
@@ -38,7 +88,15 @@ export class HoursDesk {
     person(student);
     return this.vault.read(state => ({ seq: state.seq,
       claims: state.claims.filter(claim => claim.student === student).map(claim => line(state, claim)),
+      joints: state.joints.filter(joint => joint.student === student).map(joint => jointLine(state, joint)),
       summary: totalOf(state, student, '2026-11'),
+    }));
+  }
+
+  jointBoard(student) {
+    person(student);
+    return this.vault.read(state => ({
+      joints: state.joints.filter(joint => joint.student === student).map(joint => jointLine(state, joint)),
     }));
   }
 
@@ -63,6 +121,117 @@ export class HoursDesk {
       const claim = { id: 'H' + state.next++, ...fields, created: this.clock().toISOString(), decisions: [] };
       state.claims.push(claim);
       return { claim: line(state, claim) };
+    });
+  }
+
+  applyJoint(student, body) {
+    const who = person(student);
+    const event = shift(body.event);
+    if (!isJointEvent(event)) throw invalid('joint-event', '该项目不是两家组织共同服务');
+    const fields = { student: who.id, event: event.id, ...interval(body, event), note: words(body.note) };
+    return this.vault.post(student, body.request, ['joint-apply', fields], state => {
+      shareOf(proofOf(state, student, event.id), fields);
+      const existing = state.joints.find(item => item.student === student && item.event === event.id);
+      if (existing) throw conflict('duplicate-joint', '已有该联合服务的共同申请', { id: existing.id });
+      const id = 'J' + (state.jointNext ?? 1);
+      state.jointNext = (state.jointNext ?? 1) + 1;
+      const joint = { id, ...fields, created: this.clock().toISOString(), reviews: [], awards: [] };
+      state.joints.push(joint);
+      return { joint: jointLine(state, joint) };
+    });
+  }
+
+  jointInspect(id) {
+    return this.vault.read(state => {
+      const joint = jointOf(state, id);
+      const ledger = buildLedger(state, joint);
+      const award = latestAward(joint);
+      const parties = partnerOffices(shift(joint.event)).map(team => {
+        const review = latestReview(joint, team.id);
+        const status = reviewState(review, ledger.proof, joint);
+        return { org: team.id, title: team.title, officer: team.officer,
+          review: review ? presentReview(review) : null, valid: status.valid, affected: status.affected };
+      });
+      return { ...jointLine(state, joint), created: joint.created, note: joint.note,
+        requested: { start: joint.start, end: joint.end }, proof: ledger.proof,
+        zones: ledger.zones, mutual: ledger.mutual,
+        awardable: { segments: ledger.segments, minutes: ledger.minutes,
+          blockers: ledger.blockers, reasons: ledger.reasons },
+        parties, award: award ? presentAward(award) : null,
+        history: joint.awards.slice().reverse(), seq: state.seq };
+    });
+  }
+
+  reviewJoint(id, actor, body) {
+    const version = integer(body.version, 0);
+    const proofRev = integer(body.proofRev, 1);
+    const note = words(body.note);
+    const segments = cleanSegments(body.segments);
+    return this.vault.post(actor, body.request,
+      [id, 'joint-review', version, proofRev, segments.map(row => [row.start, row.end]), note], state => {
+        const joint = jointOf(state, id);
+        const event = shift(joint.event);
+        const team = partnerOffices(event).find(item => item.officer === actor);
+        if (!team) throw forbidden();
+        const proof = proofOf(state, joint.student, joint.event);
+        if (proofRev !== proof.rev) {
+          throw conflict('proof-moved', '出勤证明已更正，请重新读取核验区段', { proofRev: proof.rev });
+        }
+        const current = latestReview(joint, team.id);
+        if (version !== (current?.version ?? 0)) {
+          throw conflict('joint-review-moved', '本方核验已变化，请重新读取', { version: current?.version ?? 0 });
+        }
+        assertReviewBounds(segments, proof, joint);
+        const record = { org: team.id, officer: actor, version: (current?.version ?? 0) + 1,
+          proofRev: proof.rev, proof: structuredClone(proof), segments,
+          minutes: count(segments), note, timestamp: this.clock().toISOString() };
+        joint.reviews.push(record);
+        return { joint: jointLine(state, joint), review: presentReview(record) };
+      });
+  }
+
+  issueJoint(id, actor, body) {
+    const note = words(body.note);
+    return this.vault.post(actor, body.request, [id, 'joint-issue', note], state => {
+      const joint = jointOf(state, id);
+      const event = shift(joint.event);
+      if (!partnerOffices(event).some(team => team.officer === actor)) throw forbidden();
+      const ledger = buildLedger(state, joint);
+      const missing = event.partners.filter(org => !latestReview(joint, org));
+      if (missing.length) {
+        throw conflict('joint-parties-missing', '两家组织都提交各自核验范围后才能签发共同认定', { missing });
+      }
+      const stale = ledger.views.filter(view => view.present && !view.valid);
+      if (stale.length) {
+        throw conflict('joint-proof-stale', '有一方的核验包含证明更正后不再覆盖的区段，请其重新确认未受影响材料',
+          { stale: stale.map(view => ({ org: view.org, affected: view.affected })) });
+      }
+      if (ledger.minutes === 0) {
+        throw conflict('joint-no-award', '双方共同核对且未被独立服务占用的区段为空，暂不能签发共同认定',
+          { reasons: ledger.reasons });
+      }
+      const version = joint.awards.length + 1;
+      const parties = event.partners.map(org => {
+        const review = latestReview(joint, org);
+        return { org, title: office(org).title, officer: review.officer, reviewVersion: review.version,
+          proofRev: review.proofRev, segments: review.segments, minutes: review.minutes,
+          note: review.note, timestamp: review.timestamp };
+      });
+      const award = { version, status: 'issued', segments: ledger.segments, minutes: ledger.minutes,
+        blockers: ledger.blockers, reasons: ledger.reasons, unresolved: unresolvedOf(ledger),
+        parties, issuedBy: actor, note, timestamp: this.clock().toISOString() };
+      joint.awards.push(award);
+      return { joint: jointLine(state, joint), award: presentAward(award) };
+    });
+  }
+
+  jointCertificate(id, version) {
+    return this.vault.read(state => {
+      const joint = jointOf(state, id);
+      const selected = joint.awards.find(award => award.version === version);
+      if (!selected) throw missing('certificate', '没有此版本的共同认定凭证');
+      return { schema: 2, kind: 'joint', claim: id, joint: id, student: person(joint.student),
+        event: shift(joint.event), requested: { start: joint.start, end: joint.end }, award: selected };
     });
   }
 

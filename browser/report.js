@@ -16,8 +16,10 @@ export async function render(context) {
         element('h2', {}, day.day + ' · ' + minutes(day.minutes)),
         table(['申请', '活动', '认定区段', '凭证'], day.entries.map(item => [
           item.id, context.catalog.shifts.find(shift => shift.id === item.event).title, intervals(item.segments),
-          element('a', { href: '/api/claims/' + item.id + '/certificate?version=' + item.version, download: true },
-            '下载 ' + item.id + ' v' + item.version),
+          element('a', {
+            href: (item.kind === 'joint' ? '/api/joints/' : '/api/claims/') + item.id +
+              '/certificate?version=' + item.version, download: true,
+          }, '下载 ' + item.id + ' v' + item.version),
         ]))));
       record.replaceChildren(status('合计 ' + minutes(data.minutes)), ...days);
     } catch (error) {

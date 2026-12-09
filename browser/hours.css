@@ -60,3 +60,27 @@ textarea { width: 100%; resize: vertical; }
 #breakdown:empty { display: none; }
 
 .extra:empty { display:none; }
+
+/* 共同服务申请 */
+.joint-row { background: #f4f8ff; }
+.joint-band { position: relative; height: 1.1rem; margin: .6rem 0 .2rem; background: #e8eef6; border-radius: .35rem; overflow: hidden; }
+.joint-band span { position: absolute; top: 0; height: 100%; border-right: 1px solid #fff; }
+.band-joint-ready { background: #4f9d69; }
+.band-occupied { background: #c9543f; }
+.band-await-community, .band-await-library { background: #5480b3; }
+.band-unverified, .band-proof-out { background: #c3cedd; }
+.zone-joint-ready td { background: #eef8f1; }
+.zone-occupied td { background: #fbeae7; }
+.mark-yes { color: #1f7a45; font-weight: 650; white-space: nowrap; }
+.mark-no { color: #7a8aa0; white-space: nowrap; }
+.seg-rows { display: grid; gap: .4rem; margin: .5rem 0; }
+.seg-row { display: grid; grid-template-columns: auto 1fr 1fr auto; gap: .45rem; align-items: end; }
+.seg-row .field { margin: 0; }
+.seg-index { align-self: center; color: #40536c; font-size: .88rem; white-space: nowrap; }
+.joint-party .seg-editor .buttons { margin-top: .25rem; }
+#joint-zones .tablebox { margin-top: .4rem; }
+@media(max-width: 650px) {
+  .seg-row { grid-template-columns: 1fr 1fr; }
+  .seg-index { grid-column: 1 / -1; }
+  .seg-row > button { grid-column: 1 / -1; }
+}

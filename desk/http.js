@@ -75,6 +75,27 @@ async function caseRequest(desk, request, reply, url, id, action) {
   return json(reply, 200, desk.inspect(id));
 }
 
+async function jointRequest(desk, request, reply, url, id, action) {
+  if (action === 'review' || action === 'issue') {
+    check(request, reply, 'POST');
+    const input = await payload(request);
+    const result = action === 'review'
+      ? desk.reviewJoint(id, input.actor, input)
+      : desk.issueJoint(id, input.actor, input);
+    return json(reply, 200, result);
+  }
+  check(request, reply, 'GET');
+  if (action === 'certificate') {
+    const source = query(url, 'version', '');
+    if (!/^[1-9]\d*$/.test(source)) throw invalid('version', '须填写确切共同凭证版本');
+    const version = integer(Number(source), 1);
+    return json(reply, 200, desk.jointCertificate(id, version), {
+      'Content-Disposition': 'attachment; filename="' + id + '-v' + version + '.json"',
+    });
+  }
+  return json(reply, 200, desk.jointInspect(id));
+}
+
 export async function makeServer(desk, assets, logger = console) {
   const style = await readFile(new URL('../browser/hours.css', import.meta.url));
   return createServer(async (request, reply) => {
@@ -109,12 +130,17 @@ export async function makeServer(desk, assets, logger = console) {
         check(request, reply, 'GET');
         return json(reply, 200, desk.proof(query(url, 'student'), query(url, 'event')));
       }
-      const student = path.match(/^\/api\/students\/([a-z]+)(?:\/(apply|report|day))?$/);
+      const student = path.match(/^\/api\/students\/([a-z]+)(?:\/(apply|joint|report|day))?$/);
       if (student) {
         const [, id, action] = student;
         if (action === 'apply') {
           check(request, reply, 'POST');
           const result = desk.apply(id, await payload(request));
+          return json(reply, result.replayed ? 200 : 201, result);
+        }
+        if (action === 'joint') {
+          check(request, reply, 'POST');
+          const result = desk.applyJoint(id, await payload(request));
           return json(reply, result.replayed ? 200 : 201, result);
         }
         check(request, reply, 'GET');
@@ -132,6 +158,8 @@ export async function makeServer(desk, assets, logger = console) {
           'Content-Disposition': 'attachment; filename="' + report.team.id + '-' + report.month + '.tsv"',
         });
       }
+      const joint = path.match(/^\/api\/joints\/(J[1-9]\d*)(?:\/(review|issue|certificate))?$/);
+      if (joint) return await jointRequest(desk, request, reply, url, ...joint.slice(1));
       const claim = path.match(/^\/api\/claims\/(H[1-9]\d*)(?:\/(confirm|certificate|compare))?$/);
       if (claim) return await caseRequest(desk, request, reply, url, ...claim.slice(1));
       throw missing('route', '找不到此入口');

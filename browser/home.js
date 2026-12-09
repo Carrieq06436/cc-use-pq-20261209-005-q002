@@ -5,10 +5,18 @@ const feedback = document.querySelector('#feedback');
 const list = {
   submit: () => import('./submit.js'),
   inspect: () => import('./inspect.js'),
+  joint: () => import('./joint.js'),
   report: () => import('./report.js'),
   office: () => import('./office-view.js'),
 };
 const states = { pending: '待核验', accepted: '已认定', rejected: '未认定', withdrawn: '已撤回' };
+const jointStates = {
+  'joint-pending': '共同申请 · 待双方核对',
+  'joint-reviewing': '共同核验中',
+  'joint-ready': '双方已核对 · 待签发',
+  'joint-issued': '共同认定已签发',
+  'joint-stale': '共同认定待重新签发',
+};
 let controller;
 let changed = false;
 
@@ -37,7 +45,20 @@ async function reload(read, active) {
     for (const value of [row.event.title, row.event.day, states[row.status], row.minutes + ' 分钟',
       row.needsReview ? '证明有新版' : 'v' + row.proofRev]) line.insertCell().textContent = value;
   }
-  if (!data.claims.length) {
+  for (const row of data.joints ?? []) {
+    const line = body.insertRow();
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.dataset.joint = row.id;
+    control.textContent = row.id;
+    line.insertCell().append(control);
+    const status = jointStates[row.status] + (row.status === 'joint-reviewing' ? ' · ' + row.reviewedBy + '/' + row.partnerCount : '');
+    for (const value of [row.event.title, row.event.day, status,
+      row.minutes ? row.minutes + ' 分钟' : '—', 'v' + row.proofRev + ' · ' + row.reviewedBy + '/' + row.partnerCount + ' 方']) {
+      line.insertCell().textContent = value;
+    }
+  }
+  if (!data.claims.length && !(data.joints?.length)) {
     const line = body.insertRow().insertCell();
     line.colSpan = 6;
     line.textContent = '这个档案还没有申请';
@@ -90,6 +111,8 @@ function open(view, input) {
 function follow() {
   const claim = location.hash.match(/^#inspect\/(H[1-9]\d*)$/);
   if (claim) return enter('inspect', claim[1]);
+  const joint = location.hash.match(/^#joint\/(J[1-9]\d*)$/);
+  if (joint) return enter('joint', joint[1]);
   if (location.hash === '#report' || location.hash === '#office') return enter(location.hash.slice(1));
   if (location.hash === '#submit/apply' || location.hash === '#submit/upload') {
     return enter('submit', location.hash.split('/')[1]);
@@ -98,6 +121,8 @@ function follow() {
 }
 
 summary.addEventListener('click', event => {
+  const jointKey = event.target.closest('[data-joint]')?.dataset.joint;
+  if (jointKey) return open('joint', jointKey);
   const key = event.target.closest('[data-claim]')?.dataset.claim;
   if (key) return open('inspect', key);
   const button = event.target.closest('button')?.id;

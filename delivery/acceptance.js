@@ -41,6 +41,11 @@ async function journey(browser, assets, file, mode) {
     await choose(page, 'H1', 'inspect');
     const inspect = await stats(probe, 'inspect');
     await page.getByText('150 分钟', { exact: true }).waitFor();
+    if (mode === 'compact') {
+      const cumulativeTransfer = inspect.scripts.reduce((sum, item) => sum + item.bytes, 0);
+      assert.ok(cumulativeTransfer <= 15 * 1024,
+        '默认入口到核验区段可读累计脚本传输 ' + cumulativeTransfer + ' B，超过 15 KiB');
+    }
     await confirm(page, 'accepted', '馆内签到一致');
     await page.getByText('已认定 · v1 · 150 分钟', { exact: true }).waitFor();
     await choose(page, '返回档案', 'home');

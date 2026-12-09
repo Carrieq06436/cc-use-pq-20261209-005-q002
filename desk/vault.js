@@ -5,7 +5,7 @@ import { audit } from './verify.js';
 import { conflict, formKey } from '../hours/rules.js';
 
 export function blank() {
-  return { schema: 1, seq: 0, next: 1, evidence: {}, claims: [], receipts: {} };
+  return { schema: 1, seq: 0, next: 1, jointNext: 1, evidence: {}, claims: [], joints: [], receipts: {} };
 }
 
 export function persist(path, data) {

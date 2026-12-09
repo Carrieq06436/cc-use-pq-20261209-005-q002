@@ -1,17 +1,34 @@
 const chars = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escape = value => String(value).replace(/[&<>"']/g, character => chars[character]);
 
-export function summaryRows(rows) {
-  const states = { pending: '待核验', accepted: '已认定', rejected: '未认定', withdrawn: '已撤回' };
-  if (!rows.length) return '<tr><td colspan="6">这个档案还没有申请</td></tr>';
-  return rows.map(row => `<tr>
+const claimStates = { pending: '待核验', accepted: '已认定', rejected: '未认定', withdrawn: '已撤回' };
+const jointStates = {
+  'joint-pending': '共同申请 · 待双方核对',
+  'joint-reviewing': '共同核验中',
+  'joint-ready': '双方已核对 · 待签发',
+  'joint-issued': '共同认定已签发',
+  'joint-stale': '共同认定待重新签发',
+};
+
+export function summaryRows(rows, joints = []) {
+  const claimRows = rows.map(row => `<tr>
     <td><button type="button" data-claim="${row.id}">${row.id}</button></td>
     <td>${escape(row.event.title)}</td>
     <td>${escape(row.event.day)}</td>
-    <td>${states[row.status]}</td>
+    <td>${claimStates[row.status]}</td>
     <td>${row.minutes} 分钟</td>
     <td>${row.needsReview ? '证明有新版' : 'v' + row.proofRev}</td>
   </tr>`).join('');
+  const jointRows = joints.map(row => `<tr class="joint-row" data-joint-row="${row.id}">
+    <td><button type="button" data-joint="${row.id}">${row.id}</button></td>
+    <td>${escape(row.event.title)}</td>
+    <td>${escape(row.event.day)}</td>
+    <td>${jointStates[row.status]}${row.status === 'joint-reviewing' ? ' · ' + row.reviewedBy + '/' + row.partnerCount : ''}</td>
+    <td>${row.minutes ? row.minutes + ' 分钟' : '—'}</td>
+    <td>v${row.proofRev} · ${row.reviewedBy}/${row.partnerCount} 方</td>
+  </tr>`).join('');
+  if (!rows.length && !joints.length) return '<tr><td colspan="6">这个档案还没有申请</td></tr>';
+  return claimRows + jointRows;
 }
 
 export function screen({ data, mode, catalog, student }) {
@@ -45,8 +62,9 @@ export function screen({ data, mode, catalog, student }) {
   <p>2026 年 11 月有效工时 <strong id="total">${data.summary.minutes}</strong> 分钟</p>
   <div class="tablebox"><table>
   <thead><tr><th>申请</th><th>活动</th><th>服务日</th><th>状态</th><th>认定</th><th>证明</th></tr></thead>
-  <tbody id="records">${summaryRows(data.claims)}</tbody>
+  <tbody id="records">${summaryRows(data.claims, data.joints)}</tbody>
   </table></div>
+  <p class="caption">带 J 编号的是两家组织共同服务申请，双方分别提交核验范围后才可签发共同认定。</p>
 </section>
 <section id="detail" aria-label="工时办理" hidden></section>
 </main>

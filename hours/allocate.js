@@ -6,7 +6,7 @@ export function overlap(left, right) {
   return left.start < right.end && right.start < left.end;
 }
 
-function compress(rows) {
+export function compress(rows) {
   const ordered = rows.slice().sort((left, right) => left.start - right.start || left.end - right.end);
   const result = [];
   for (const row of ordered) {
@@ -30,11 +30,17 @@ export function remaining(window, occupied) {
 }
 
 export function approvedOf(state, student, day, exclude) {
-  return state.claims.flatMap(claim => {
+  const decisions = state.claims.flatMap(claim => {
     if (claim.id === exclude || claim.student !== student || shift(claim.event).day !== day) return [];
     const decision = claim.decisions.at(-1);
-    return decision?.status === 'accepted' ? [{ id: claim.id, ...decision }] : [];
+    return decision?.status === 'accepted' ? [{ id: claim.id, kind: 'claim', ...decision }] : [];
   });
+  for (const joint of state.joints ?? []) {
+    if (joint.id === exclude || joint.student !== student || shift(joint.event).day !== day) continue;
+    const award = joint.awards.at(-1);
+    if (award?.status === 'issued') decisions.push({ id: joint.id, kind: 'joint', ...award });
+  }
+  return decisions;
 }
 
 export function quote(state, claim, span) {
@@ -55,7 +61,19 @@ export function totalOf(state, student, month) {
     if (!days.has(event.day)) days.set(event.day, []);
     days.get(event.day).push({
       id: claim.id, event: claim.event, version: selected.version,
-      minuteCount: selected.minutes, segments: selected.segments,
+      minuteCount: selected.minutes, segments: selected.segments, kind: 'claim',
+    });
+  }
+  for (const joint of state.joints ?? []) {
+    if (joint.student !== student) continue;
+    const event = shift(joint.event);
+    if (!event.day.startsWith(month)) continue;
+    const award = joint.awards.at(-1);
+    if (award?.status !== 'issued') continue;
+    if (!days.has(event.day)) days.set(event.day, []);
+    days.get(event.day).push({
+      id: joint.id, event: joint.event, version: award.version,
+      minuteCount: award.minutes, segments: award.segments, kind: 'joint',
     });
   }
   const items = [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, entries]) =>
